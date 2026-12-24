@@ -1,6 +1,6 @@
 # 013 — Sổ dự án: brief khách, ghi chú, yêu cầu, việc nội bộ
 
-**Trạng thái:** Chờ duyệt · **Nhánh:** 5 nhánh, xem [Thứ tự làm](#thứ-tự-làm-5-pr-merge-lần-lượt) · **Người code:** Antigravity · **Review:** Claude Code
+**Trạng thái:** Sẵn sàng (người dùng duyệt 2026-12-24; chờ PR #39, #37 merge) · **Nhánh:** 5 nhánh, xem [Thứ tự làm](#thứ-tự-làm-5-pr-merge-lần-lượt) · **Người code:** Antigravity · **Review:** Claude Code
 
 > Đọc [AGENTS.md](../AGENTS.md) (nhất là mục 0, 2, 3, 4) trước khi code. Mọi bất biến ở đó vẫn áp dụng.
 > **Chưa bắt đầu** khi PR #39 (bản vá 012) và PR #37 (plan 011, PR 2) chưa merge: plan này dùng `projects.phase`, thanh giai đoạn và cách ẩn/hiện view của PR đó.
@@ -17,7 +17,7 @@ Kết quả mong muốn — mỗi công trình có một **Sổ dự án** ngay 
 
 ## Quyết định đã chốt (không được đổi khi code)
 
-Mục có ★ là đề xuất của Claude, **người dùng duyệt plan này là chốt luôn**.
+Mục có ★ là đề xuất của Claude, **người dùng đã duyệt ngày 2026-12-24**.
 
 | Chủ đề | Quyết định |
 |---|---|

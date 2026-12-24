@@ -7,7 +7,7 @@ Claude Code viết bản giao việc ở đây; Antigravity code theo đúng b�
 | Số | Tính năng | Trạng thái | Nhánh |
 |---|---|---|---|
 | 011 | [Khảo sát & số hoá hiện trạng](011-khao-sat-hien-trang.md) | Sẵn sàng | `011-1-sua-loi-ngay-gio` → `011-2-giai-doan-va-checklist` → `011-3-ve-so-do-len-anh` |
-| 013 | [Sổ dự án: brief, ghi chú, yêu cầu, việc](013-so-du-an.md) — migration 013–017, plan kế tiếp lấy số 018 | Chờ duyệt | 5 nhánh `013-1-…` → `013-5-…`, làm sau PR #39 và #37 |
+| 013 | [Sổ dự án: brief, ghi chú, yêu cầu, việc](013-so-du-an.md) — migration 013–017, plan kế tiếp lấy số 018 | Sẵn sàng | 5 nhánh `013-1-…` → `013-5-…`, làm sau PR #39 và #37 |
 
 Trạng thái: `Chờ duyệt` (người dùng chưa chốt, chưa được code) → `Sẵn sàng` → `Đang làm` → `Chờ review` → `Cần sửa` ↔ `Chờ review` → `Xong`. Người đổi trạng thái ghi lại ở đầu file plan.
 
