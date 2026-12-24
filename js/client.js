@@ -6,7 +6,7 @@
 // mỗi 45 giây, đủ nhanh cho nhu cầu xem tiến độ của chủ nhà.
 // ============================================================
 import { initSupabase } from './supabase.js';
-import { showToast, showScreen, setOnlineDots, daysUntil } from './ui.js';
+import { escapeHtml, showScreen, setOnlineDots, daysUntil } from './ui.js';
 import { mountQuickSettings } from './settings.js';
 import { renderTimeline } from './timeline.js';
 
@@ -76,21 +76,56 @@ function render(data) {
   renderPhotos(data.photos || []);
 }
 
+// get-photo-url nhận tối đa 60 ảnh / lần → album hiện từng đợt 60 ảnh, mới
+// nhất trước. Link ảnh (hạn 1 giờ) được giữ lại giữa các lần tự làm mới:
+// xin link mới mỗi 45 giây làm trình duyệt tải lại cả album.
+const PHOTO_BATCH = 60;
+const URL_TTL_MS = 50 * 60 * 1000;
+const photoUrls = new Map();   // path → { url, at }
+let photoLimit = PHOTO_BATCH;
+let photoRun = 0;
+let lastPhotos = [];
+let drawnKey = null;
+
 async function renderPhotos(photos) {
+  const run = ++photoRun;
+  lastPhotos = photos;
   const wrap = document.getElementById('clientPhotoAlbum');
-  if (!photos.length) { wrap.innerHTML = '<div class="empty-hint">Chưa có ảnh nào.</div>'; return; }
+  if (!photos.length) { wrap.innerHTML = '<div class="empty-hint">Chưa có ảnh nào.</div>'; drawnKey = null; return; }
 
-  const paths = photos.map(p => p.path);
-  const { data, error } = await supabase.functions.invoke('get-photo-url', { body: { kind: 'client', token, paths } });
-  const urls = (!error && data && data.urls) ? data.urls : paths.map(() => null);
+  const shown = photos.slice(0, photoLimit);
+  await signPhotos([...new Set(shown.map(p => p.path))]);
+  if (run !== photoRun) return;   // đã có lần vẽ mới hơn
 
-  wrap.innerHTML = photos.map((p, i) => urls[i] ? `<img src="${urls[i]}" data-full="${urls[i]}">` : '').join('');
+  const urls = shown.map(p => photoUrls.get(p.path)?.url).filter(Boolean);
+  const rest = photos.length - shown.length;
+  const key = urls.join('|') + '#' + rest;
+  if (key === drawnKey) return;
+  drawnKey = key;
+  if (!urls.length) { wrap.innerHTML = '<div class="empty-hint">Chưa tải được ảnh — trang sẽ tự thử lại.</div>'; return; }
+
+  wrap.innerHTML = urls.map(u => `<img src="${escapeHtml(u)}" loading="lazy" alt="Ảnh công trình">`).join('')
+    + (rest > 0 ? `<button type="button" class="btn btn-ghost album-more" id="btnMorePhotos">Xem ảnh cũ hơn (${rest})</button>` : '');
   wrap.querySelectorAll('img').forEach(img => {
     img.onclick = () => {
-      document.getElementById('lightboxImg').src = img.dataset.full;
+      document.getElementById('lightboxImg').src = img.src;
       document.getElementById('lightbox').classList.add('show');
     };
   });
+  const more = document.getElementById('btnMorePhotos');
+  if (more) more.onclick = () => { more.disabled = true; photoLimit += PHOTO_BATCH; renderPhotos(lastPhotos); };
+}
+
+// Xin link cho ảnh chưa có link hoặc link sắp hết hạn
+async function signPhotos(paths) {
+  const now = Date.now();
+  const need = paths.filter(p => !(now - photoUrls.get(p)?.at < URL_TTL_MS));
+  for (let i = 0; i < need.length; i += PHOTO_BATCH) {
+    const batch = need.slice(i, i + PHOTO_BATCH);
+    const { data, error } = await supabase.functions.invoke('get-photo-url', { body: { kind: 'client', token, paths: batch } });
+    if (error || !data?.urls) { console.error('[client] get-photo-url', error); continue; }
+    batch.forEach((p, k) => { if (data.urls[k]) photoUrls.set(p, { url: data.urls[k], at: now }); });
+  }
 }
 
 document.getElementById('lightbox').onclick = () => document.getElementById('lightbox').classList.remove('show');

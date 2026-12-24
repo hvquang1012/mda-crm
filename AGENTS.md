@@ -76,6 +76,10 @@ Bản v1 của dự án này có lỗ hổng cho phép **bất kỳ ai có link 
 - `create policy ... using (true)` mà không giới hạn `to authenticated`
 - Client không đăng nhập gọi `.from('bảng').select()` thay vì `.rpc()`
 
+### 2.1b Quyền gọi hàm: thu hồi TƯỜNG MINH, không dựa vào `from public`
+
+Supabase cấp sẵn `EXECUTE` cho `anon`, `authenticated` (tường minh, không qua PUBLIC) với mọi hàm tạo trong `public`. Bản trước chỉ `revoke ... from public` → anon key công khai gọi được `messages_to_notify` (lộ tin nhắn), `dropbox_missing_copies`, `mark_reports_notified`… (vá ở `migrations/012_chan_goi_ham_noi_bo.sql`). `schema.sql` giờ thu hồi khỏi `public, anon, authenticated` trên **mọi** hàm (trừ hàm của extension) + đổi quyền mặc định, rồi cấp lại đúng danh sách `grant execute` cuối mục RLS. 🚩 Hàm mới phải có dòng `grant execute` tường minh nếu app gọi; migration riêng phải tự `revoke ... from public, anon, authenticated`. `supabase/tests/shim.sql` giả lập quyền mặc định này — đừng gỡ.
+
 ### 2.2 Mọi thao tác không đăng nhập đi qua `security definer` RPC
 
 | Hàm | Dùng bởi |
@@ -95,7 +99,7 @@ Mỗi hàm **bắt buộc** có đủ:
 
 ### 2.2b Phân quyền nhân viên theo công trình
 
-`staff.role`: `kts` (và `staff` cũ, coi như kts) chỉ thấy công trình trong `project_members` hoặc do mình tạo (`projects.created_by`); `manager`/`admin` thấy tất cả. Mọi policy bảng theo công trình dùng `can_access_project(project_id)` (security definer, đọc `staff`/`project_members` không vướng RLS). Storage lọc theo thư mục đầu của path = `project_id`.
+`staff.role`: `kts` (và `staff` cũ, coi như kts) chỉ thấy công trình trong `project_members` hoặc do mình tạo (`projects.created_by`); `manager`/`admin` thấy tất cả. Mọi policy bảng theo công trình dùng `can_access_project(project_id)` (security definer, đọc `staff`/`project_members` không vướng RLS). Storage lọc theo thư mục đầu của path = `project_id`. Bảng khảo sát (`survey_answers`, `survey_photos`, `survey_files`) cũng dùng `can_access_project(project_id)`; mẫu `survey_checklist_items` ai đăng nhập cũng đọc, **chỉ `is_manager()` thêm/sửa** (không có quyền delete).
 
 - Chỉ `set_staff_role()` (admin) đổi được `role` — `authenticated` chỉ có quyền `update(full_name, phone)` trên `staff`. 🚩 Từ chối mọi `grant update on staff`.
 - Hàm thao tác dữ liệu nhiều công trình từ phía staff phải là `security invoker` (RLS tự lọc) **hoặc** `security definer` có gọi `can_access_project()` tường minh.
@@ -126,6 +130,8 @@ Mỗi hàm **bắt buộc** có đủ:
 **Trò chuyện theo đầu việc (`item_messages`) chỉ ghi thêm.** Không có quyền/policy update, delete. Nhân viên `insert` trực tiếp (policy ép `author_kind='staff'`, `staff_id = auth.uid()`, `project_id` đúng công trình của đầu việc, ảnh cùng công trình); thợ ghi qua `crew_send_message()` (kiểm `client_ref` như `crew_submit`, ảnh phải nằm trong `project_id/subcontractor_id/`). Chưa đọc tính theo `item_message_reads` (`chat_inbox()` / `chat_mark_read()`, security invoker). Ảnh nhân viên gửi lưu vào thư mục đội của đầu việc để thợ xem được qua `get-photo-url`. Thông báo đẩy khi thợ nhắn: bảng riêng `item_message_notifications`, `messages_to_notify()` gom theo (công trình, đầu việc), chờ 60 giây yên lặng. Tab `js/staff/chat.js` mở luồng cho tab Công việc qua `state.openChat()`.
 
 **Dropbox là bản lưu trữ, không phải nguồn.** `photo_archive` ghi trạng thái từng ảnh (`uploading → pending → approved/rejected`, hoặc `failed`). App không bao giờ đọc ảnh từ Dropbox.
+
+**Giai đoạn công trình (`projects.phase`)**: `survey` (Khảo sát) → `design` (Lên phương án) → `construction` (Thi công), **tách khỏi** `projects.status` (không chạm khoá link / `trg_projects_status`). Công trình cũ mặc định `construction`. **Cổng chặn ở DB:** trigger `trg_projects_phase` raise `survey_incomplete` khi rời `survey` mà `_survey_missing_count()` > 0 (security definer, không grant cho ai — đếm đúng bất kể RLS); lùi giai đoạn tự do, insert thẳng `design`/`construction` được. Định nghĩa "đủ" **chỉ một chỗ**: `survey_missing()` (security invoker, trả `[{id,label,reason}]`) — mục `active and required` đủ khi có câu trả lời và (`na` + lý do — constraint `survey_answers_na_reason`) hoặc (number: `value.n` là số **kể cả 0 / âm**; size: `w`, `h` là số > 0; text: `t` không rỗng) và, nếu `photo_required`, có ≥1 `survey_photos` gắn mục; mục không bắt buộc không bao giờ chặn. `js/staff/survey.js` `answerStatus()` phải khớp từng chữ. `survey_answers.updated_by` do trigger đặt = `auth.uid()` (client không gửi). Mẫu checklist không xoá — tắt `active`. Ảnh khảo sát lưu `{project_id}/survey/...` (bảng `survey_photos`: ảnh gốc + ảnh vẽ đè + `annotations` toạ độ chuẩn hoá để sửa lại), file mặt bằng quét `{project_id}/survey/files/...` (`survey_files`, không có quyền update); constraint `*_path_scope` ép đường dẫn thuộc đúng công trình. **`compute_alerts()` chỉ chạy cho công trình `status='active'` và `phase='construction'`**; `dashboard_summary()` bỏ đầu việc của công trình chưa thi công khỏi %, số trễ, chấm điểm đội và trả thêm `phase`. Ở giao diện, Khảo sát / Lên phương án khoá "＋ Thêm đội", "＋ Đầu việc", "📋 Dán từ Excel" (chỉ khoá giao diện, không ràng buộc DB). Thợ (`crew_*`) và chủ nhà (`client_view`) không thấy gì của khảo sát.
 
 **Thông báo báo cáo mới** ghi vào bảng riêng `report_notifications` (không thêm cột vào `progress_reports`). Cron `mda-notify` chạy mỗi phút, chỉ gọi `send-alerts` khi `notify_due()`; hàng đợi `reports_to_notify()` gom theo (công trình, người gửi) và chờ 90 giây yên lặng.
 
@@ -164,7 +170,7 @@ await db(supabase.from('work_items').insert(row), { successMsg: 'Đã lưu' });
 
 **CSS ở `css/app.css`**, dùng design token trong `:root`. Không thêm inline style mới cho những gì token đã có. Bảng màu là bộ nhận diện thương hiệu (xanh tím `#5B4CF0→#4338CA` dạng gradient cho nút/header; nền slate có lưới chấm kỹ thuật `--pattern`, thẻ viền mực 2px + bóng cứng `--shadow-hard` đồng bộ icon Filled Outline ở `assets/icons/`; font Plus Jakarta Sans đóng gói offline ở `vendor/fonts/`; Sáng/Tối theo máy hoặc ép bằng `<html data-theme>` — mọi biến tối phải khai báo ở cả hai khối) — không đổi tuỳ tiện. **Cài đặt nhanh** (`js/settings.js`, dùng chung 3 trang): nút ☀/☾ + ⚙ (Giao diện · Cỡ chữ `html[data-font]` · Ngôn ngữ `html[lang]`), lưu localStorage `mda-theme`/`mda-font`/`mda-lang`, script trong `<head>` mỗi trang áp trước để không chớp. Tiếng Việt là gốc trong HTML; chữ khung chung cần dịch gắn `data-i18n="key"` + thêm vào `DICT.en`. Icon app vẽ từ `assets/app-icon.svg` (logo vector: `assets/logo-mark.svg`); sửa SVG thì render lại `apple-touch-icon.png` 180, `icon-192.png`, `icon-512.png`.
 
-**`state` object** (`js/staff/state.js`) là kênh chia sẻ duy nhất giữa các module tab, cố ý để tránh import vòng. Không import chéo giữa `dashboard.js` / `approvals.js` / `items.js` / `chat.js` / `alerts.js`. Chuyển tab từ module khác: `state.navigate('items')` (main.js gán). `wizard.js` là module phụ chỉ `items.js` import.
+**`state` object** (`js/staff/state.js`) là kênh chia sẻ duy nhất giữa các module tab, cố ý để tránh import vòng. Không import chéo giữa `dashboard.js` / `approvals.js` / `items.js` / `chat.js` / `alerts.js`. Chuyển tab từ module khác: `state.navigate('items')` (main.js gán). `wizard.js` và `survey.js` (view 📐 Khảo sát + sửa mẫu) là module phụ chỉ `items.js` import. `state.itemsView`: `list` | `timeline` | `survey`.
 
 **Thông báo lỗi RPC:** dùng `rpcErrorText(error)` (`js/ui.js`) để đổi mã lỗi SQL (`already_processed`, `forbidden`...) ra câu tiếng Việt. Thêm mã lỗi mới trong SQL thì thêm vào bảng `RPC_ERROR_VI`.
 
@@ -211,6 +217,8 @@ await db(supabase.from('work_items').insert(row), { successMsg: 'Đã lưu' });
 | Chưa dọn ảnh gốc >180 ngày | Cần Edge Function riêng, chưa viết. |
 | Test tự động còn mỏng | `supabase/tests/run.sh` (SQL trên Postgres cục bộ) + `tests/ui/smoke.mjs` (giao diện với backend giả lập). Chưa có test cho Edge Functions. |
 | `dropbox-link` chỉ nhận token thợ | Ảnh staff nhập thay không có bản gốc — `dropbox-sync` chép bản nén. |
+| Ảnh khảo sát cũ không bị xoá khỏi Storage | Sửa số đo tải ảnh vẽ **mới**, ảnh vẽ cũ để lại; "🗑 Xoá ảnh" chỉ xoá dòng `survey_photos` — file gốc + ảnh vẽ vẫn nằm trên Storage (staff không có quyền xoá Storage). |
+| `get-photo-url` (kind=client) ký mọi path có tiền tố `{project_id}/` | Về lý thuyết chủ nhà ký được ảnh khảo sát nếu biết đúng tên file. Tên có `Date.now()` + 6 ký tự ngẫu nhiên và `client_view()` không trả path khảo sát → chấp nhận (plan 011). |
 | `config.js` chứa anon key công khai | Đúng thiết kế — anon key vốn để public, RLS chặn ở tầng DB. |
 
 ### Bug đã biết, chưa sửa
@@ -279,6 +287,15 @@ curl "https://lneaqpfiifqkpccpxgsp.supabase.co/rest/v1/projects?select=*" \
 ```
 
 Phải trả `42501 permission denied`. Trả về dữ liệu là lỗ hổng.
+
+Hàm nội bộ cũng vậy — anon gọi phải bị từ chối (401/403 hoặc `42501`):
+
+```bash
+curl -X POST "https://lneaqpfiifqkpccpxgsp.supabase.co/rest/v1/rpc/messages_to_notify" \
+  -H "apikey: <anon_key>" -H "Authorization: Bearer <anon_key>" -H "Content-Type: application/json" -d '{}'
+```
+
+Hoặc trong SQL Editor: `select proname from pg_proc where pronamespace='public'::regnamespace and has_function_privilege('anon', oid, 'execute');` chỉ được ra 7 hàm `crew_*` / `client_view` (cộng hàm của extension nếu có).
 
 **Luồng thợ** — mở `crew.html?t=<token>` trong **Zalo in-app browser trên điện thoại thật**, không phải Chrome desktop. Gửi thiếu ảnh hoặc thiếu ghi chú phải bị chặn. Ảnh lên Storage phải ~150KB.
 
