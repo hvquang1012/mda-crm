@@ -266,3 +266,20 @@ select 'nhân viên gọi notify_due (phải lỗi permission)' t; select notify
 select 'nhân viên vẫn gọi được dashboard_summary' t, dashboard_summary() is not null ok;
 reset role;
 select 'service_role vẫn gọi được hàng đợi' t, has_function_privilege('service_role','messages_to_notify(interval)','execute') ok;
+
+-- ============================================================
+-- Chạy 012 trên project ĐÃ có bản quản lý nhân viên / khảo sát: nhân viên
+-- không được mất quyền (bản đầu của 012 khoá toàn bộ nhân viên)
+-- ============================================================
+create function _staff_active() returns boolean language sql stable security definer set search_path = public as $$ select true $$;
+create function survey_missing(uuid) returns int language sql stable as $$ select 0 $$;
+drop policy "project read" on projects;
+create policy "project read" on projects for select to authenticated using (_staff_active() and can_access_project(id));
+\ir ../migrations/012_chan_goi_ham_noi_bo.sql
+\ir ../migrations/012_chan_goi_ham_noi_bo.sql
+set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='aaaaaaaa-0000-0000-0000-000000000002';
+select 'sau 012: nhân viên vẫn đọc được công trình' t, count(*) > 0 ok from projects;
+reset role;
+select 'sau 012: nhân viên gọi được survey_missing, anon thì không' t,
+  has_function_privilege('authenticated','survey_missing(uuid)','execute') and not has_function_privilege('anon','survey_missing(uuid)','execute') ok;
+select 'sau 012: anon không gọi được _staff_active' t, not has_function_privilege('anon','_staff_active()','execute') ok;

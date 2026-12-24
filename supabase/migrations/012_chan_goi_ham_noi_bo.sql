@@ -1,7 +1,7 @@
 -- ============================================================
 -- VÁ KHẨN: CHẶN NGƯỜI KHÔNG ĐĂNG NHẬP GỌI HÀM NỘI BỘ — chạy SAU 010.
--- Chạy NGAY trên project thật. Phải chạy TRƯỚC 011_khao_sat.sql (011 tự cấp
--- quyền cho hàm mới của nó; chạy 012 sau 011 sẽ thu hồi mất survey_missing).
+-- Chạy NGAY trên project thật. Chạy trước hay sau 011_khao_sat.sql và bản
+-- quản lý nhân viên đều được: hàm của hai bản đó có thì được cấp lại quyền.
 -- Supabase > SQL Editor > New query > dán > Run. Chạy lại lần 2 vô hại.
 -- (Giống y hệt đoạn tương ứng trong schema.sql.)
 --
@@ -73,5 +73,39 @@ grant execute on function chat_inbox() to authenticated;
 grant execute on function chat_mark_read(uuid) to authenticated;
 grant execute on function messages_to_notify(interval) to service_role;
 grant execute on function mark_messages_notified(uuid[]) to service_role;
+
+-- Hàm của bản nâng cấp khác, có thể đã chạy trên project này hoặc chưa —
+-- có thì cấp lại, không có thì bỏ qua. Thiếu _staff_active() là MỌI nhân
+-- viên mất quyền đọc công trình (các policy gọi hàm này).
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'public._staff_active()',                    -- quản lý nhân viên
+    'public.staff_overview()',
+    'public.set_staff_active(uuid, boolean)',
+    'public.survey_missing(uuid)'                -- khảo sát (011)
+  ] loop
+    if to_regprocedure(f) is not null then
+      execute format('grant execute on function %s to authenticated', to_regprocedure(f));
+    end if;
+  end loop;
+end $$;
+
+-- Chốt an toàn: còn policy nào gọi hàm mà nhân viên không được gọi thì
+-- DỪNG (trong transaction: huỷ hết, không khoá nhầm nhân viên).
+do $$
+declare v_missing text;
+begin
+  select string_agg(distinct p.oid::regprocedure::text, ', ') into v_missing
+  from pg_depend d
+  join pg_proc p on p.oid = d.refobjid
+  where d.classid = 'pg_policy'::regclass and d.refclassid = 'pg_proc'::regclass
+    and p.pronamespace = 'public'::regnamespace
+    and not has_function_privilege('authenticated', p.oid, 'execute');
+  if v_missing is not null then
+    raise exception 'policy_function_not_granted: %', v_missing;
+  end if;
+end $$;
 
 commit;

@@ -1976,6 +1976,40 @@ grant execute on function chat_mark_read(uuid) to authenticated;
 grant execute on function messages_to_notify(interval) to service_role;
 grant execute on function mark_messages_notified(uuid[]) to service_role;
 
+-- Hàm của bản nâng cấp khác, có thể đã chạy trên project này hoặc chưa —
+-- có thì cấp lại, không có thì bỏ qua. Thiếu _staff_active() là MỌI nhân
+-- viên mất quyền đọc công trình (các policy gọi hàm này).
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'public._staff_active()',                    -- quản lý nhân viên
+    'public.staff_overview()',
+    'public.set_staff_active(uuid, boolean)',
+    'public.survey_missing(uuid)'                -- khảo sát (011)
+  ] loop
+    if to_regprocedure(f) is not null then
+      execute format('grant execute on function %s to authenticated', to_regprocedure(f));
+    end if;
+  end loop;
+end $$;
+
+-- Chốt an toàn: còn policy nào gọi hàm mà nhân viên không được gọi thì
+-- DỪNG (trong transaction: huỷ hết, không khoá nhầm nhân viên).
+do $$
+declare v_missing text;
+begin
+  select string_agg(distinct p.oid::regprocedure::text, ', ') into v_missing
+  from pg_depend d
+  join pg_proc p on p.oid = d.refobjid
+  where d.classid = 'pg_policy'::regclass and d.refclassid = 'pg_proc'::regclass
+    and p.pronamespace = 'public'::regnamespace
+    and not has_function_privilege('authenticated', p.oid, 'execute');
+  if v_missing is not null then
+    raise exception 'policy_function_not_granted: %', v_missing;
+  end if;
+end $$;
+
 
 -- ============================================================
 -- STORAGE: bucket private cho ảnh hiện trường
