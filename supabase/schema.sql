@@ -1933,11 +1933,31 @@ alter table item_message_notifications enable row level security;  -- chỉ hàm
 revoke all on all tables in schema public from anon;
 revoke all on all sequences in schema public from anon;
 
--- Postgres tự cấp EXECUTE cho PUBLIC (nên anon cũng có) khi tạo hàm mới.
--- Thu hồi hết rồi cấp lại đúng từng hàm ở dưới — nếu không, các hàm
--- security definer không cố ý cho anon gọi (approve_report, reject_report,
--- compute_alerts) vẫn bị gọi được vì không có dòng revoke nào chặn PUBLIC.
-revoke execute on all functions in schema public from public;
+-- QUYỀN GỌI HÀM. Postgres tự cấp EXECUTE cho PUBLIC khi tạo hàm, VÀ
+-- Supabase có quyền mặc định cấp EXECUTE TƯỜNG MINH cho anon,
+-- authenticated (không qua PUBLIC) — nên "revoke ... from public" một mình
+-- KHÔNG đủ: bản trước để anon gọi được messages_to_notify (lộ nội dung tin
+-- nhắn), dropbox_missing_copies, mark_reports_notified... bằng anon key.
+-- Thu hồi tường minh khỏi public, anon, authenticated trên MỌI hàm (trừ hàm
+-- của extension), rồi cấp lại đúng từng hàm ở danh sách bên dưới.
+-- Hàm tạo sau này cũng không tự được cấp cho ai.
+alter default privileges for role postgres revoke execute on functions from public;   -- dạng toàn cục: dạng theo schema không gỡ được PUBLIC
+alter default privileges for role postgres in schema public revoke execute on functions from public, anon, authenticated;
+do $$
+declare r record;
+begin
+  for r in
+    select p.oid::regprocedure as f from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')
+      and not exists (select 1 from pg_depend d
+        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+  loop
+    execute format('revoke execute on function %s from public, anon, authenticated', r.f);
+  end loop;
+end $$;
+-- Bảng chỉ hàm security definer / Edge Function ghi: authenticated không
+-- có quyền gì (RLS cũng chặn, đây là lớp thứ hai).
+revoke all on report_notifications from anon, authenticated;
 
 grant select, insert, update, delete on
   subcontractors, projects, work_packages, work_items, dependencies,
@@ -2157,10 +2177,44 @@ drop policy if exists "project scope" on survey_files;
 create policy "project scope" on survey_files for all to authenticated
   using (can_access_project(project_id)) with check (can_access_project(project_id));
 
--- Postgres tự cấp EXECUTE cho PUBLIC khi tạo hàm mới — thu hồi tường minh
--- (file migration chạy riêng, không có dòng revoke chung ở trên).
-revoke execute on function survey_missing(uuid), _survey_missing_count(uuid), _on_project_phase_change(), _survey_answers_stamp() from public, anon;
+-- Hàm mới được cấp sẵn quyền gọi: Postgres cấp cho PUBLIC, Supabase cấp
+-- thẳng cho anon + authenticated → phải thu hồi đủ cả ba (AGENTS mục 2.1b).
+revoke execute on function survey_missing(uuid), _survey_missing_count(uuid), _on_project_phase_change(), _survey_answers_stamp() from public, anon, authenticated;
 grant execute on function survey_missing(uuid) to authenticated;
+
+-- Hàm của bản nâng cấp khác, có thể đã chạy trên project này hoặc chưa —
+-- có thì cấp lại, không có thì bỏ qua. Thiếu _staff_active() là MỌI nhân
+-- viên mất quyền đọc công trình (các policy gọi hàm này).
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'public._staff_active()',                    -- quản lý nhân viên
+    'public.staff_overview()',
+    'public.set_staff_active(uuid, boolean)',
+    'public.survey_missing(uuid)'                -- khảo sát (011)
+  ] loop
+    if to_regprocedure(f) is not null then
+      execute format('grant execute on function %s to authenticated', to_regprocedure(f));
+    end if;
+  end loop;
+end $$;
+
+-- Chốt an toàn: còn policy nào gọi hàm mà nhân viên không được gọi thì
+-- DỪNG (trong transaction: huỷ hết, không khoá nhầm nhân viên).
+do $$
+declare v_missing text;
+begin
+  select string_agg(distinct p.oid::regprocedure::text, ', ') into v_missing
+  from pg_depend d
+  join pg_proc p on p.oid = d.refobjid
+  where d.classid = 'pg_policy'::regclass and d.refclassid = 'pg_proc'::regclass
+    and p.pronamespace = 'public'::regnamespace
+    and not has_function_privilege('authenticated', p.oid, 'execute');
+  if v_missing is not null then
+    raise exception 'policy_function_not_granted: %', v_missing;
+  end if;
+end $$;
 
 
 -- ============================================================

@@ -45,11 +45,12 @@ export function answerStatus(item, ans, nPhotos) {
 }
 
 // "2650" · "-20" · "5,5" (phẩy thập phân kiểu Việt) · "2.650" (chấm hàng nghìn)
+// · "0.500" (bắt đầu bằng 0 thì chấm là thập phân)
 // → số; ô trống → null; gõ sai → NaN
 export function parseMeasure(raw) {
   let s = String(raw ?? '').trim().replace(/\s/g, '').replace(/^\+/, '');
   if (s === '') return null;
-  if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
   else s = s.replace(',', '.');
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN;
   return Number(s);
@@ -70,11 +71,12 @@ function statusHtml(item) {
 }
 
 // ---------- Vẽ toàn bộ view ----------
+// Đang gõ dở hoặc đang lưu một ô → không vẽ đè (mất chữ đang gõ, mất số / báo lỗi của ô đang lưu)
+const isBusy = (wrap) => wrap.contains(document.activeElement) || !!wrap.querySelector('.survey-item.saving');
 // opts.missing: danh sách thiếu vừa kiểm khi bấm "Chuyển sang lên phương án" → hiện + cuộn tới mục đầu
 export async function renderSurvey(wrap, project, opts = {}) {
   if (!wrap || !project) return;
-  // Đang gõ dở trong view này (realtime vẽ lại tab) → không xoá chữ đang gõ
-  if (!opts.missing && wrap.dataset.project === project.id && wrap.contains(document.activeElement)) return;
+  if (!opts.missing && wrap.dataset.project === project.id && isBusy(wrap)) return;
   wrapEl = wrap; projectRef = project;
   if (wrap.dataset.project !== project.id) wrap.innerHTML = '<div class="empty-hint">Đang tải khảo sát...</div>';
   wrap.dataset.project = project.id;
@@ -87,6 +89,7 @@ export async function renderSurvey(wrap, project, opts = {}) {
     opts.missing ? Promise.resolve(opts.missing) : surveyMissing(project.id)
   ]);
   if (projectRef !== project) return; // đã đổi công trình trong lúc tải
+  if (!opts.missing && isBusy(wrap)) return; // vừa gõ / lưu trong lúc tải: số tải về có thể cũ hơn
   if (r1.error || r2.error || r3.error) {
     wrap.innerHTML = '<div class="empty-hint">Không tải được số liệu khảo sát. Kiểm tra mạng rồi mở lại.</div>';
     return;
@@ -271,7 +274,8 @@ async function saveItem(itemId) {
   card.classList.add('saving');
   const { error } = await state.supabase.from('survey_answers').upsert(payload, { onConflict: 'project_id,item_id' });
   card.classList.remove('saving');
-  if (projectRef !== project) return;
+  // So theo id: realtime tải lại danh sách thì cùng công trình vẫn là object khác
+  if (projectRef?.id !== project.id) return;
   if (error) {
     console.error(error);
     showError(card, rpcErrorText(error, 'Không lưu được'));
@@ -284,7 +288,7 @@ async function saveItem(itemId) {
   if (item.kind === 'number' && row.value) card.querySelector('[data-f=n]').value = String(row.value.n);
   card.querySelector('[data-status]').innerHTML = statusHtml(item);
   const m = await surveyMissing(project.id);
-  if (m && projectRef === project) {
+  if (m && projectRef?.id === project.id) {
     missing = m;
     renderProgress();
     const box = document.getElementById('surveyMissingNotice');

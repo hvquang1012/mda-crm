@@ -155,22 +155,27 @@ Làm **một lần** sau khi lấy bản code mới:
 
 ## BƯỚC 8b — Cập nhật bản "Khảo sát hiện trạng" (chạy `011_khao_sat.sql`)
 
-Làm **một lần**, sau khi bản code có tab 📐 Khảo sát đã lên mạng. Chạy
-được nhiều lần, không mất dữ liệu. Nếu chưa chạy các file `001`…`010`
+Làm **một lần**, **TRƯỚC khi bấm Merge** bản code có tab 📐 Khảo sát. Merge
+xong là app tự lên mạng ngay; chưa chạy bước này thì **không tạo được công
+trình mới**. Chạy trước không ảnh hưởng app đang dùng. Chạy được nhiều lần,
+không mất dữ liệu. Nếu chưa chạy các file `001`…`010`
 trong `supabase/migrations/` thì chạy toàn bộ `supabase/schema.sql` như
 BƯỚC 8 thay cho bước này (đã gồm sẵn).
 
 1. Mở <https://supabase.com/dashboard> → chọn dự án **mda-crm**.
 2. Thanh bên trái → **SQL Editor** → nút **New query** (góc trên).
-3. Trên máy tính, mở file `supabase/migrations/011_khao_sat.sql` bằng
-   Notepad / TextEdit → **Ctrl+A** (Mac: ⌘A) → **Ctrl+C** (⌘C).
+3. Mở trang Pull Request trên GitHub → tab **Files changed** → tìm file
+   `supabase/migrations/011_khao_sat.sql` → nút **⋯** góc phải của file →
+   **View file** → nút **Copy raw file** (hai ô vuông chồng nhau).
 4. Quay lại Supabase, bấm vào ô soạn thảo → **Ctrl+V** (⌘V) → nút
    **Run** (góc dưới phải, hoặc Ctrl+Enter).
 5. Phải thấy dòng **Success. No rows returned**. Báo lỗi đỏ thì chụp màn
    hình gửi kỹ thuật, **đừng** chạy lại từng đoạn.
 6. Kiểm tra: New query → dán `select count(*) from survey_checklist_items;`
    → Run → phải ra **8** (8 mục khảo sát mẫu).
-7. Mở app → tab **Công việc**: mọi công trình cũ đang ở **Thi công**
+7. Quay lại Pull Request → **Merge pull request** → **Create a merge commit**.
+   Chờ 1–2 phút cho app lên bản mới.
+8. Mở app → tab **Công việc**: mọi công trình cũ đang ở **Thi công**
    (dưới ô chọn công trình có thanh *Khảo sát → Lên phương án → Thi công*).
    Bấm **＋ Dự án** → mặc định là **Bắt đầu từ khảo sát hiện trạng**.
 

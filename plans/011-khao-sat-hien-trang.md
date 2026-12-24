@@ -488,3 +488,14 @@ _(Claude ghi kết quả từng lượt review.)_
 Đạt: anon không có quyền bảng mới; mọi policy dùng `can_access_project()` / `is_manager()`; hàm definer có `set search_path`; cổng chặn ở trigger (có ca nhảy thẳng `survey → construction`); `answerStatus()` khớp `survey_missing()`; dữ liệu người dùng vào `innerHTML` đều qua `escapeHtml`; mọi ghi Supabase đọc `{ error }`; ghi xong vẽ lại; `crew.html` / `client.html` / Edge Functions không đổi; `sw.js` network-first.
 
 **Ngoài phạm vi PR này (lỗ hổng có từ trước, báo người dùng ngay):** cùng nguyên nhân điểm 1, trên project thật nhiều hàm "chỉ service_role" có thể **gọi được bằng anon key công khai**: `messages_to_notify` (lộ nội dung tin nhắn), `reports_to_notify`, `dropbox_missing_copies` (lộ tên công trình, đường dẫn ảnh), `mark_*_notified`, `dropbox_expire_uploads` (ghi dữ liệu), `compute_alerts`… Cần kiểm trên project thật bằng câu truy vấn chỉ đọc `has_function_privilege('anon', oid, 'execute')` rồi làm plan sửa riêng (revoke `anon, authenticated` tường minh + shim test giả lập quyền mặc định Supabase).
+
+### PR 2 — lượt 2 (2026-12-24) · Đã sửa 4 điểm của lượt 1
+
+Người dùng cho phép Claude sửa thẳng trên nhánh này. Vì người sửa cũng là người review, **nên có người khác thử tay trước khi merge**.
+
+1. **Bảo mật:** thu hồi quyền 4 hàm khảo sát khỏi cả `public, anon, authenticated` ở migration và `schema.sql`; test chạy trên shim giả lập quyền mặc định Supabase (lấy từ bản vá 012).
+2. **Thứ tự triển khai:** HUONG_DAN bước 8b và header migration ghi rõ chạy **trước** khi merge.
+3. **Xung đột:** đã gộp `main` và nhánh PR #39 (bản vá 012) → sau khi PR #39 merge kiểu "Create a merge commit" thì PR này không xung đột nữa. `sw.js` lên `v14`. Test 012 dùng `survey_missing()` thật thay cho bản giả.
+4. **Ô số đo:** `0.500` đọc là 0,5. Lưu số trong lúc realtime vẽ lại: trước đây số đã lưu nhưng **biến mất trên màn hình** và báo "Thiếu số" (tái hiện được) → không vẽ đè khi đang lưu, so công trình theo `id`. Có ca test cho cả hai.
+
+Còn nguyên như lượt 1, chờ PR 3: chưa có nút 📷 nên hai mục "dầm bê tông" và "cửa thang máy" chỉ qua được bằng "Không áp dụng" (Câu hỏi mở số 2).

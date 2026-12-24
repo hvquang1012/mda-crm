@@ -1,5 +1,6 @@
 -- ============================================================
--- KHẢO SÁT HIỆN TRẠNG (plan 011, PR 2) — chạy SAU 010_sua_nhieu_dau_viec.sql.
+-- KHẢO SÁT HIỆN TRẠNG (plan 011, PR 2) — chạy SAU 010_sua_nhieu_dau_viec.sql,
+-- TRƯỚC khi merge code (code mới cần cột phase mới tạo được công trình).
 -- Supabase > SQL Editor > New query > dán > Run. Chạy lại lần 2 vô hại.
 -- (Giống y hệt các đoạn tương ứng trong schema.sql.)
 --   · projects.phase: Khảo sát → Lên phương án → Thi công (công trình cũ = Thi công)
@@ -523,9 +524,9 @@ drop policy if exists "project scope" on survey_files;
 create policy "project scope" on survey_files for all to authenticated
   using (can_access_project(project_id)) with check (can_access_project(project_id));
 
--- Postgres tự cấp EXECUTE cho PUBLIC khi tạo hàm mới — thu hồi tường minh
--- (file migration chạy riêng, không có dòng revoke chung ở trên).
-revoke execute on function survey_missing(uuid), _survey_missing_count(uuid), _on_project_phase_change(), _survey_answers_stamp() from public, anon;
+-- Hàm mới được cấp sẵn quyền gọi: Postgres cấp cho PUBLIC, Supabase cấp
+-- thẳng cho anon + authenticated → phải thu hồi đủ cả ba (AGENTS mục 2.1b).
+revoke execute on function survey_missing(uuid), _survey_missing_count(uuid), _on_project_phase_change(), _survey_answers_stamp() from public, anon, authenticated;
 grant execute on function survey_missing(uuid) to authenticated;
 
 -- Mẫu checklist khảo sát mặc định (id cố định — chạy lại không nhân đôi,

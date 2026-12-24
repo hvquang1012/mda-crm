@@ -211,6 +211,18 @@ await p.click('#nav-items'); await p.waitForTimeout(400); await shot(p, 'm-items
     const u = (await upserts()).pop();
     if (u?.[2].na !== true || u[2].na_reason !== 'Nhà phố không có thang máy' || !(await status('sc50')).includes('✓')) errors.push('survey: Không áp dụng + lý do không lưu đúng');
   }
+  // Đọc số đo: chấm hàng nghìn, phẩy / chấm thập phân, số bắt đầu bằng 0
+  {
+    const got = await p.evaluate(async () => { const { parseMeasure } = await import('/js/staff/survey.js'); return ['2.650', '12.650', '-1.200', '0.500', '-0.500', '0', '5,5', '0,5', '12.5', '', 'abc', '1.2.3'].map(x => String(parseMeasure(x))).join('|'); });
+    const want = '2650|12650|-1200|0.5|-0.5|0|5.5|0.5|12.5|null|NaN|NaN';
+    if (got !== want) errors.push(`survey: đọc số đo sai: ${got} (phải là ${want})`);
+  }
+  // Người khác cập nhật (realtime) đúng lúc đang lưu qua mạng chậm → vẫn hiện số vừa lưu và ✓
+  await p.evaluate(() => { window.__mock.tables.survey_answers = window.__mock.tables.survey_answers.filter(a => a.item_id !== 'sc40'); window.__saveDelay = 900; });
+  await p.fill(card('sc40') + ' [data-f=n]', '3'); await p.press(card('sc40') + ' [data-f=n]', 'Tab');
+  await p.evaluate(() => { document.activeElement?.blur(); window.__realtime('work_items'); }); await p.waitForTimeout(1500);
+  await p.evaluate(() => { window.__saveDelay = 0; });
+  if ((await p.inputValue(card('sc40') + ' [data-f=n]')) !== '3' || !(await status('sc40')).includes('✓') || await p.$(card('sc40') + '.saving')) errors.push('survey: realtime về giữa lúc lưu làm mất số / kẹt trạng thái');
   // Mục bắt buộc ảnh: có chữ nhưng chưa có ảnh → 📷 thiếu ảnh
   await blurFill(card('sc30') + ' [data-f=t]', 'Dầm D1 220×400');
   if (!(await status('sc30')).includes('📷')) errors.push('survey: mục bắt buộc ảnh chưa có ảnh không báo 📷');
@@ -409,6 +421,34 @@ await shot(p, 'c-list');
   if (!(await q.textContent('#clientStageList')).includes('Chưa có lịch (1)')) errors.push('client: thiếu nhóm "Chưa có lịch"');
   if (await q.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errors.push('client: timeline gây cuộn ngang ở 375px');
   await shot(q, 'client-timeline');
+  await q.context().close();
+}
+// Album chủ nhà > 60 ảnh: vẫn hiện, xem thêm được, tự làm mới không xin link / tải lại ảnh
+{
+  const q = await page('client.html?t=many', 390, 844);
+  const n = () => q.locator('#clientPhotoAlbum img').count();
+  if ((await n()) !== 60) errors.push('client: album 75 ảnh phải hiện 60 ảnh đầu, đang ' + (await n()));
+  await q.evaluate(() => { document.querySelector('#clientPhotoAlbum img').dataset.keep = '1'; window.dispatchEvent(new Event('online')); });
+  await q.waitForTimeout(400);
+  if (!(await q.$('#clientPhotoAlbum img[data-keep]'))) errors.push('client: tự làm mới vẽ lại album');
+  if ((await q.evaluate(() => window.__signCalls.length)) !== 1) errors.push('client: tự làm mới xin lại link ảnh');
+  await q.locator('#btnMorePhotos').scrollIntoViewIfNeeded(); await shot(q, 'client-album');
+  await q.click('#btnMorePhotos'); await q.waitForTimeout(400);
+  if ((await n()) !== 75 || (await q.$('#btnMorePhotos'))) errors.push('client: bấm xem ảnh cũ hơn phải hiện đủ 75 ảnh');
+  await q.locator('#clientPhotoAlbum img').last().click();
+  if (!(await q.isVisible('#lightbox.show')) || !(await q.getAttribute('#lightboxImg', 'src'))) errors.push('client: không mở được ảnh lớn');
+  await q.context().close();
+}
+// Chữ có dấu " và ' giữ nguyên khi đặt vào thuộc tính HTML, không chèn được thuộc tính lạ
+{
+  const q = await page('index.html', 390, 844);
+  const r = await q.evaluate(async () => {
+    const { escapeHtml } = await import('./js/ui.js');
+    const s = `Khách báo "chưa phá trần" & 'chờ' <b>` + '" onfocus="x'; const d = document.createElement('div');
+    d.innerHTML = `<input value="${escapeHtml(s)}">`;
+    return d.firstChild.value === s && !d.firstChild.hasAttribute('onfocus');
+  });
+  if (!r) errors.push('escapeHtml: mất chữ hoặc chèn được thuộc tính khi có dấu ngoặc kép');
   await q.context().close();
 }
 await p.click('.crew-item-card'); await p.waitForTimeout(400);

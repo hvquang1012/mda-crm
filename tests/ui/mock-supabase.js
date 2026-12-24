@@ -122,6 +122,7 @@
   };
   window.__calls = [];
   window.__mock = { tables };
+  window.__realtime = (table) => (window.__rt || []).filter(x => x[0] === table).forEach(x => x[1]({ eventType: 'UPDATE', new: {} }));
   function builder(table) {
     let rows = (tables[table] || []).slice(); let op = 'select'; let payload = null; let single = false; let head = false;
     const b = {
@@ -140,6 +141,11 @@
       delete() { op = 'delete'; window.__calls.push(['delete', table]); return b; },
       upsert(p, opts) { op = 'upsert'; payload = p; window.__calls.push(['upsert', table, p, opts]); return b; },
       then(res, rej) {
+        // __saveDelay (ms): lưu khảo sát chậm như mạng công trường — máy chủ chỉ có số sau khi hết trễ
+        if (op === 'upsert' && window.__saveDelay && !b.waited) {
+          b.waited = true;
+          return new Promise(ok => setTimeout(ok, window.__saveDelay)).then(() => new Promise((a, c) => b.then(a, c))).then(res, rej);
+        }
         let data = rows;
         if (op === 'insert') data = (Array.isArray(payload) ? payload : [payload]).map(p => ({ id: 'new-' + Math.random().toString(36).slice(2, 7), token: 'tok' + Math.random().toString(36).slice(2, 8), created_at: new Date().toISOString(), ...p }));
         if (op === 'insert' && ['item_messages', 'projects', 'survey_checklist_items'].includes(table)) tables[table].push(...data);
@@ -153,6 +159,7 @@
           });
           data = [];
         }
+        if (table === 'projects') data = data.map(x => ({ ...x }));   // như thật: mỗi lần tải là object mới
         if (single) data = data[0] || null;
         return Promise.resolve({ data: head ? null : data, error: null, count: rows.length }).then(res, rej);
       }
@@ -166,10 +173,13 @@
       window.__calls.push(['rpc', name, args]);
       // Link thợ của công trình đã đóng (crew.html?t=closed)
       if (args?.p_token === 'closed') return { data: null, error: { message: 'project_closed' } };
+      // Chủ nhà có 75 ảnh đã duyệt (client.html?t=many)
+      if (name === 'client_view' && args?.p_token === 'many') return { data: { ...rpcs.client_view, photos: Array.from({ length: 75 }, (_, i) => ({ path: `p1/s1/${i}.jpg` })) }, error: null };
       const r = rpcs[name];
       return { data: (typeof r === 'function' ? r(args || {}) : r) ?? null, error: null };
     },
-    channel() { const c = { on() { return c; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return c; } }; return c; },
+    // __realtime('work_items'): giả lập máy chủ báo bảng vừa đổi
+    channel() { const c = { on(_e, f, cb) { (window.__rt = window.__rt || []).push([f?.table, cb]); return c; }, subscribe(cb) { cb && cb('SUBSCRIBED'); return c; } }; return c; },
     storage: { from() { return {
       // Mỗi path một màu + chữ riêng để nhìn ra ảnh nào đang hiện trong slide/lightbox
       createSignedUrl: async (path) => {
@@ -178,6 +188,8 @@
       },
       uploadToSignedUrl: async () => ({ error: null }), upload: async () => ({ error: null }) }; } },
     functions: { invoke: async (n, opts) => {
+      // Như bản thật: quá 60 ảnh / lần là lỗi 400
+      if (n === 'get-photo-url') { (window.__signCalls = window.__signCalls || []).push(opts?.body?.paths?.length); if (opts?.body?.paths?.length > 60) return { data: null, error: { message: 'invalid_request' } }; }
       if (n === 'get-photo-url') return { data: { urls: (opts?.body?.paths || []).map(() => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="hsl(200 35% 62%)"/></svg>')) }, error: null };
       return { data: { paths: ['p1/s1/x.jpg', 'p1/s1/x-thumb.jpg'], tokens: ['a', 'b'] }, error: null };
     } }
