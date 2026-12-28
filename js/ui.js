@@ -30,10 +30,13 @@ export function daysUntil(dateStr) {
   return Math.round((end - today) / 86400000);
 }
 
+// Thoát cả dấu " và ' vì kết quả còn được đặt trong thuộc tính HTML
+// (value="...", aria-label="..."): innerHTML không thoát hai dấu này, chữ
+// có dấu " từng bị cắt mất phần sau.
 export function escapeHtml(s) {
   const d = document.createElement('div');
   d.textContent = s || '';
-  return d.innerHTML;
+  return d.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 export function showToast(msg, isError, ms = 2200) {

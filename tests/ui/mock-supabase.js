@@ -120,6 +120,8 @@
       window.__calls.push(['rpc', name, args]);
       // Link thợ của công trình đã đóng (crew.html?t=closed)
       if (args?.p_token === 'closed') return { data: null, error: { message: 'project_closed' } };
+      // Chủ nhà có 75 ảnh đã duyệt (client.html?t=many)
+      if (name === 'client_view' && args?.p_token === 'many') return { data: { ...rpcs.client_view, photos: Array.from({ length: 75 }, (_, i) => ({ path: `p1/s1/${i}.jpg` })) }, error: null };
       const r = rpcs[name];
       return { data: (typeof r === 'function' ? r(args || {}) : r) ?? null, error: null };
     },
@@ -132,6 +134,8 @@
       },
       uploadToSignedUrl: async () => ({ error: null }), upload: async () => ({ error: null }) }; } },
     functions: { invoke: async (n, opts) => {
+      // Như bản thật: quá 60 ảnh / lần là lỗi 400
+      if (n === 'get-photo-url') { (window.__signCalls = window.__signCalls || []).push(opts?.body?.paths?.length); if (opts?.body?.paths?.length > 60) return { data: null, error: { message: 'invalid_request' } }; }
       if (n === 'get-photo-url') return { data: { urls: (opts?.body?.paths || []).map(() => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="hsl(200 35% 62%)"/></svg>')) }, error: null };
       return { data: { paths: ['p1/s1/x.jpg', 'p1/s1/x-thumb.jpg'], tokens: ['a', 'b'] }, error: null };
     } }

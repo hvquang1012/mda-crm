@@ -581,6 +581,7 @@ button.dash-chip{cursor:pointer;}
 .client-workspace{padding:0 18px;}
 .client-photo-album{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:6px 0 80px;}
 .client-photo-album img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:16px;background:var(--track);cursor:pointer;}
+.client-photo-album > .empty-hint,.client-photo-album .album-more{grid-column:1/-1;}
 .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:80;}
 .lightbox.show{display:flex;}
 .lightbox img{max-width:94vw;max-height:88vh;border-radius:16px;}

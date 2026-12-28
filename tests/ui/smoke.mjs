@@ -279,6 +279,34 @@ await shot(p, 'c-list');
   await shot(q, 'client-timeline');
   await q.context().close();
 }
+// Album chủ nhà > 60 ảnh: vẫn hiện, xem thêm được, tự làm mới không xin link / tải lại ảnh
+{
+  const q = await page('client.html?t=many', 390, 844);
+  const n = () => q.locator('#clientPhotoAlbum img').count();
+  if ((await n()) !== 60) errors.push('client: album 75 ảnh phải hiện 60 ảnh đầu, đang ' + (await n()));
+  await q.evaluate(() => { document.querySelector('#clientPhotoAlbum img').dataset.keep = '1'; window.dispatchEvent(new Event('online')); });
+  await q.waitForTimeout(400);
+  if (!(await q.$('#clientPhotoAlbum img[data-keep]'))) errors.push('client: tự làm mới vẽ lại album');
+  if ((await q.evaluate(() => window.__signCalls.length)) !== 1) errors.push('client: tự làm mới xin lại link ảnh');
+  await q.locator('#btnMorePhotos').scrollIntoViewIfNeeded(); await shot(q, 'client-album');
+  await q.click('#btnMorePhotos'); await q.waitForTimeout(400);
+  if ((await n()) !== 75 || (await q.$('#btnMorePhotos'))) errors.push('client: bấm xem ảnh cũ hơn phải hiện đủ 75 ảnh');
+  await q.locator('#clientPhotoAlbum img').last().click();
+  if (!(await q.isVisible('#lightbox.show')) || !(await q.getAttribute('#lightboxImg', 'src'))) errors.push('client: không mở được ảnh lớn');
+  await q.context().close();
+}
+// Chữ có dấu " và ' giữ nguyên khi đặt vào thuộc tính HTML, không chèn được thuộc tính lạ
+{
+  const q = await page('index.html', 390, 844);
+  const r = await q.evaluate(async () => {
+    const { escapeHtml } = await import('./js/ui.js');
+    const s = `Khách báo "chưa phá trần" & 'chờ' <b>` + '" onfocus="x'; const d = document.createElement('div');
+    d.innerHTML = `<input value="${escapeHtml(s)}">`;
+    return d.firstChild.value === s && !d.firstChild.hasAttribute('onfocus');
+  });
+  if (!r) errors.push('escapeHtml: mất chữ hoặc chèn được thuộc tính khi có dấu ngoặc kép');
+  await q.context().close();
+}
 await p.click('.crew-item-card'); await p.waitForTimeout(400);
 await p.click('#crewQtyChips .chip[data-set]'); await p.click('#crewNoteChips .chip');
 await shot(p, 'c-form');
